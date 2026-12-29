@@ -523,8 +523,10 @@ function bindCards(root){
       ensureAudio();
       var p=PRODUCTS.filter(function(x){return x.id===b.dataset.add})[0];
       addItem(p,p.colorIdx,p.sizeIdx);
-      sndBasket();syncBadge(true);
-      toast("أُضيف إلى السلة ✓");
+      var card=b.closest?b.closest(".card"):null;
+      var imgEl=card?card.querySelector("img"):null;
+      var srcEl=imgEl||b;
+      playBasketMoment(srcEl.getBoundingClientRect(),imgEl?imgEl.src:thumb(p),false);
     });
   });
 }
@@ -644,28 +646,37 @@ function addItem(p,ci,si){
   else cart.push({key:key,title:p.name,meta:meta,price:sz.price,img:sz.imgs[ci],qty:1});
   renderCart();
 }
-var adding=false;
-$("addBtn").addEventListener("click",function(){
-  if(adding||!currentProduct)return;
-  ensureAudio();
-  addItem(currentProduct,sel.ci,sel.si);
-  var btn=$("addBtn"),label=$("addLabel");
-  btn.classList.add("done");label.textContent="تمت الإضافة ✓";
-  setTimeout(function(){btn.classList.remove("done");label.textContent="أضف إلى السلة"},2200);
+/* Big basket moment — runs on EVERY add-to-cart press, quick-add and
+   detail alike. Presses during the animation stack: each product flies
+   in and lands with its own bounce + sound, and the basket stays up
+   until the last piece has landed. */
+var basketActive=false,basketPending=0,basketHideTimer=null,basketExitAnim=null,addLabelTimer=null;
+function playBasketMoment(r1,src,openAfter){
   if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){
-    sndBasket();syncBadge(true);openCart();return;
+    sndBasket();syncBadge(true);
+    if(openAfter)openCart();else toast("أُضيف إلى السلة ✓");
+    return;
   }
-  adding=true;
   var moment=$("basketMoment"),wrap=$("basketWrap"),badge=$("basketBadge");
-  var card=$("photoCard"),r1=card.getBoundingClientRect();
-  badge.classList.remove("pop");
+  clearTimeout(basketHideTimer);
+  if(basketExitAnim){basketExitAnim.cancel();basketExitAnim=null}
+  var wasActive=basketActive;
   moment.classList.add("on");
   var r2=wrap.getBoundingClientRect();
-  wrap.animate([{transform:"translateY(68vh) scale(.85)",opacity:0},
-                {transform:"translateY(0) scale(1)",opacity:1}],
-               {duration:560,easing:"cubic-bezier(.22,1.15,.36,1)",fill:"both"});
+  if(!wasActive){
+    basketActive=true;
+    badge.classList.remove("pop");
+    wrap.animate([{transform:"translateY(68vh) scale(.85)",opacity:0},
+                  {transform:"translateY(0) scale(1)",opacity:1}],
+                 {duration:560,easing:"cubic-bezier(.22,1.15,.36,1)",fill:"both"});
+  }else{
+    wrap.animate([{transform:"translateY(0) scale(1)",opacity:1}],
+                 {duration:220,easing:"ease-out",fill:"both"});
+  }
+  basketPending++;
+  var delay=wasActive?40:280,dur=1020;
   var clone=document.createElement("img");
-  clone.src=$("detailImg").src;clone.className="fly-piece";clone.alt="";
+  clone.src=src;clone.className="fly-piece";clone.alt="";
   clone.style.left=r1.left+"px";clone.style.top=r1.top+"px";
   clone.style.width=r1.width+"px";clone.style.height=r1.height+"px";
   moment.appendChild(clone);
@@ -677,14 +688,15 @@ $("addBtn").addEventListener("click",function(){
     {transform:"translate("+(dx*.86)+"px,"+(dy*.52-44)+"px) rotate(3deg) scale(.56)",opacity:1,offset:.62,easing:"cubic-bezier(.55,.06,.8,.5)"},
     {transform:"translate("+dx+"px,"+dy+"px) rotate(0deg) scale(.34)",opacity:1,offset:.84,easing:"ease-in"},
     {transform:"translate("+dx+"px,"+(dy+30)+"px) scale(.27)",opacity:0}
-  ],{duration:1020,delay:280,fill:"both"});
+  ],{duration:dur,delay:delay,fill:"both"});
   setTimeout(function(){
     sndBasket();
     wrap.animate([{transform:"translateY(0) scale(1,1)"},
       {transform:"translateY(10px) scale(1.05,.92)",offset:.35},
       {transform:"translateY(-7px) scale(.985,1.03) rotate(-1.2deg)",offset:.62},
       {transform:"translateY(0) scale(1,1) rotate(0deg)"}],{duration:560,easing:"ease-out"});
-    badge.textContent=cartCount();badge.classList.add("pop");
+    badge.textContent=cartCount();
+    badge.classList.remove("pop");void badge.offsetWidth;badge.classList.add("pop");
     syncBadge(true);
     for(var k=0;k<12;k++)(function(){
       var sp=document.createElement("span");sp.className="spark";wrap.appendChild(sp);
@@ -694,13 +706,34 @@ $("addBtn").addEventListener("click",function(){
         {duration:620+Math.random()*220,easing:"cubic-bezier(.2,.8,.4,1)",fill:"both"});
       anim.onfinish=function(){sp.remove()};
     })();
-  },280+1020*0.84);
+  },delay+dur*0.84);
   setTimeout(function(){
-    wrap.animate([{transform:"translateY(0) scale(1)",opacity:1},
-      {transform:"translateY(46vh) scale(.9)",opacity:0}],
-      {duration:460,easing:"cubic-bezier(.5,.05,.8,.5)",fill:"both"});
-  },1720);
-  setTimeout(function(){clone.remove();moment.classList.remove("on");adding=false;openCart()},2160);
+    clone.remove();
+    basketPending--;
+    if(basketPending>0)return;
+    basketPending=0;
+    basketHideTimer=setTimeout(function(){
+      basketExitAnim=wrap.animate([{transform:"translateY(0) scale(1)",opacity:1},
+        {transform:"translateY(46vh) scale(.9)",opacity:0}],
+        {duration:460,easing:"cubic-bezier(.5,.05,.8,.5)",fill:"both"});
+      basketHideTimer=setTimeout(function(){
+        moment.classList.remove("on");
+        basketActive=false;basketExitAnim=null;
+        if(openAfter)openCart();
+      },470);
+    },380);
+  },delay+dur+40);
+}
+
+$("addBtn").addEventListener("click",function(){
+  if(!currentProduct)return;
+  ensureAudio();
+  addItem(currentProduct,sel.ci,sel.si);
+  var btn=$("addBtn"),label=$("addLabel");
+  btn.classList.add("done");label.textContent="تمت الإضافة ✓";
+  clearTimeout(addLabelTimer);
+  addLabelTimer=setTimeout(function(){btn.classList.remove("done");label.textContent="أضف إلى السلة"},2200);
+  playBasketMoment($("photoCard").getBoundingClientRect(),$("detailImg").src,true);
 });
 
 function renderCart(){
