@@ -583,7 +583,7 @@ function cardHTML(p){
     '<div class="body"><button class="t" data-open="'+p.id+'">'+esc(pName(p))+'</button>'+
     (meta.length?'<div class="meta">'+meta.join(" · ")+'</div>':"")+
     '<div class="row"><span class="price">'+priceHTML+'</span>'+
-    '<button class="quick" data-add="'+p.id+'" aria-label="'+esc(t("addAria",{x:pName(p)}))+'">'+
+    '<button class="quick" data-add="'+p.id+'"'+(dv[4]?"":" disabled")+' aria-label="'+esc(t("addAria",{x:pName(p)}))+'">'+
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 8h13l-1.1 12.2a1.8 1.8 0 0 1-1.8 1.6H8.4a1.8 1.8 0 0 1-1.8-1.6L5.5 8Z"/><path d="M8.5 10.5V6.8a3.5 3.5 0 0 1 7 0v3.7"/><path d="M12 12v5M9.5 14.5h5"/></svg></button>'+
     '</div></div></article>';
 }
@@ -753,6 +753,7 @@ function syncBadge(popIt){
   if(popIt){var b=$("bagBtn");b.classList.remove("pop");void b.offsetWidth;b.classList.add("pop")}
 }
 function addItem(p,v){
+  if(!v||!v[4])return;
   var key=p.id+"|"+v[0]+"|"+v[1],found=null;
   cart.forEach(function(i){if(i.key===key)found=i});
   if(found)found.qty++;
